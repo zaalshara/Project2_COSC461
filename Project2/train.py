@@ -39,7 +39,7 @@ def train(
 
     # Training parameters
     optimizer = optim.Adam(model.parameters(), lr=0.001)
-    loss_function = nn.MSELoss()
+    loss_function = nn.SmoothL1Loss()
 
     gamma = 0.99
     epsilon = 1.0
@@ -52,6 +52,17 @@ def train(
     results = []
     total_steps = 0
 
+    # A random action is held for several steps. Changing direction every
+    # step mostly cancels out, so the car would never reach the flag.
+    max_repeat = 20
+    repeat_left = 0
+    random_action = 0
+
+    # Learn from several steps at once so the reward at the flag reaches
+    # earlier states much faster
+    n_step = 3
+    recent = deque()
+
     for episode in range(episodes):
 
         state, _ = env.reset(
@@ -63,12 +74,20 @@ def train(
         done = False
         terminated = False
         steps = 0
+        repeat_left = 0
 
         while not done:
 
-            # Epsilon-greedy action selection
-            if random.random() < epsilon:
-                action = env.action_space.sample()
+            # Epsilon-greedy action selection (with repeated exploration).
+            # Divided by 5 because each random pick lasts many steps.
+            if repeat_left > 0:
+                action = random_action
+                repeat_left -= 1
+
+            elif random.random() < epsilon / 5:
+                random_action = int(env.action_space.sample())
+                action = random_action
+                repeat_left = random.randint(1, max_repeat) - 1
 
             else:
                 state_tensor = torch.tensor(
@@ -98,14 +117,24 @@ def train(
                     terminated
                 )
 
-            # Store experience
-            memory.append((
-                state.copy(),
-                action,
-                training_reward,
-                next_state.copy(),
-                terminated
-            ))
+            # Store experience as n-step transitions
+            recent.append((state.copy(), action, training_reward))
+
+            while recent and (done or len(recent) == n_step):
+                n_reward = sum(
+                    gamma ** i * item[2] for i, item in enumerate(recent)
+                )
+                first_state, first_action, _ = recent[0]
+
+                memory.append((
+                    first_state,
+                    first_action,
+                    n_reward,
+                    next_state.copy(),
+                    terminated,
+                    gamma ** len(recent)
+                ))
+                recent.popleft()
 
             state = next_state
             total_reward += reward
@@ -118,7 +147,7 @@ def train(
 
                 batch = random.sample(memory, batch_size)
 
-                states, actions, rewards, next_states, terminals = (
+                states, actions, rewards, next_states, terminals, discounts = (
                     zip(*batch)
                 )
 
@@ -143,6 +172,10 @@ def train(
                     terminals, dtype=torch.float32
                 )
 
+                discounts = torch.tensor(
+                    discounts, dtype=torch.float32
+                )
+
                 # Current Q-values
                 current_q = model(states).gather(
                     1, actions.unsqueeze(1)
@@ -150,10 +183,13 @@ def train(
 
                 # Target Q-values
                 with torch.no_grad():
-                    next_q = target_model(next_states).max(1)[0]
+                    # Double DQN: main network picks the action,
+                    # target network scores it
+                    best = model(next_states).argmax(1, keepdim=True)
+                    next_q = target_model(next_states).gather(1, best).squeeze(1)
 
                     target_q = rewards + (
-                        gamma * next_q * (1 - terminals)
+                        discounts * next_q * (1 - terminals)
                     )
 
                 # Calculate loss and update weights

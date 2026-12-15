@@ -18,5 +18,10 @@ class DQN(nn.Module):
             nn.Linear(64, action_size)
         )
 
+        # Position is about -1.2..0.6 but velocity only -0.07..0.07.
+        # Rescale both to roughly -1..1 so the network can "see" velocity.
+        self.register_buffer("state_center", torch.tensor([-0.3, 0.0]))
+        self.register_buffer("state_scale", torch.tensor([0.9, 0.07]))
+
     def forward(self, state):
-        return self.network(state)
+        return self.network((state - self.state_center) / self.state_scale)
