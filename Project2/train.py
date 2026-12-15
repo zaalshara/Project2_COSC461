@@ -1,4 +1,3 @@
-
 import random
 from collections import deque
 import numpy as np
@@ -9,7 +8,6 @@ import csv
 
 from dqn import DQN
 from environment import create_environment
-
 
 def train(
     episodes=500,
@@ -23,21 +21,18 @@ def train(
     np.random.seed(seed)
     torch.manual_seed(seed)
 
-    # Create MountainCar environment
     env = create_environment(render=False)
     env.action_space.seed(seed)
 
     state_size = env.observation_space.shape[0]
     action_size = env.action_space.n
 
-    # Create main and target networks
     model = DQN(state_size, action_size)
     target_model = DQN(state_size, action_size)
 
     target_model.load_state_dict(model.state_dict())
     target_model.eval()
 
-    # Training parameters
     optimizer = optim.Adam(model.parameters(), lr=0.001)
     loss_function = nn.SmoothL1Loss()
 
@@ -46,20 +41,15 @@ def train(
     epsilon_min = 0.01
     batch_size = 64
 
-    # Experience replay buffer
     memory = deque(maxlen=50000)
 
     results = []
     total_steps = 0
 
-    # A random action is held for several steps. Changing direction every
-    # step mostly cancels out, so the car would never reach the flag.
     max_repeat = 20
     repeat_left = 0
     random_action = 0
 
-    # Learn from several steps at once so the reward at the flag reaches
-    # earlier states much faster
     n_step = 3
     recent = deque()
 
@@ -77,9 +67,6 @@ def train(
         repeat_left = 0
 
         while not done:
-
-            # Epsilon-greedy action selection (with repeated exploration).
-            # Divided by 5 because each random pick lasts many steps.
             if repeat_left > 0:
                 action = random_action
                 repeat_left -= 1
@@ -99,14 +86,12 @@ def train(
 
                 action = torch.argmax(q_values).item()
 
-            # Perform action
             next_state, reward, terminated, truncated, _ = (
                 env.step(action)
             )
 
             done = terminated or truncated
-
-            # Optional reward shaping
+            
             training_reward = reward
 
             if reward_function is not None:
@@ -117,7 +102,6 @@ def train(
                     terminated
                 )
 
-            # Store experience as n-step transitions
             recent.append((state.copy(), action, training_reward))
 
             while recent and (done or len(recent) == n_step):
@@ -142,9 +126,7 @@ def train(
             steps += 1
             total_steps += 1
 
-            # Train using a random batch
             if len(memory) >= batch_size:
-
                 batch = random.sample(memory, batch_size)
 
                 states, actions, rewards, next_states, terminals, discounts = (
@@ -176,15 +158,11 @@ def train(
                     discounts, dtype=torch.float32
                 )
 
-                # Current Q-values
                 current_q = model(states).gather(
                     1, actions.unsqueeze(1)
                 ).squeeze(1)
 
-                # Target Q-values
                 with torch.no_grad():
-                    # Double DQN: main network picks the action,
-                    # target network scores it
                     best = model(next_states).argmax(1, keepdim=True)
                     next_q = target_model(next_states).gather(1, best).squeeze(1)
 
@@ -192,14 +170,12 @@ def train(
                         discounts * next_q * (1 - terminals)
                     )
 
-                # Calculate loss and update weights
                 loss = loss_function(current_q, target_q)
 
                 optimizer.zero_grad()
                 loss.backward()
                 optimizer.step()
-
-            # Update target network
+                
             if total_steps % 1000 == 0:
                 target_model.load_state_dict(
                     model.state_dict()
@@ -214,7 +190,6 @@ def train(
             epsilon
         ])
 
-        # Reduce exploration gradually
         epsilon = max(
             epsilon_min,
             epsilon * epsilon_decay
@@ -227,11 +202,9 @@ def train(
             f"Success: {terminated} | "
             f"Epsilon: {epsilon:.3f}"
         )
-
-    # Save trained model
+        
     torch.save(model.state_dict(), model_path)
 
-    # Save results for evaluation and graphs
     with open(csv_path, "w", newline="") as file:
         writer = csv.writer(file)
 
