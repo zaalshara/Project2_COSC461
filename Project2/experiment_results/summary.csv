@@ -1,0 +1,10 @@
+Reward system,Seed,First success,Total successes,Success % (last 50),Avg steps (last 50)
+default,42,60,315,98.0,125.5
+default,0,48,288,94.0,138.04
+default,7,47,313,94.0,131.02
+momentum,42,6,345,100.0,127.74
+momentum,0,10,349,98.0,124.14
+momentum,7,4,355,98.0,124.38
+position,42,7,173,34.0,188.02
+position,0,39,216,4.0,199.4
+position,7,12,305,94.0,135.24
